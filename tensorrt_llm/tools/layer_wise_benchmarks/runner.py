@@ -705,10 +705,10 @@ class Runner:
             if layer.__class__.__name__ == "NemotronHLayer":
                 if layer.layer_type == "E":
                     moe_modules.append(layer.mixer.experts)
-            elif layer.__class__.__name__ in ["GatedMLP"]:
-                pass
-            else:
+            elif hasattr(layer, 'mlp') and hasattr(layer.mlp, 'experts'):
                 moe_modules.append(layer.mlp.experts)
+            else:
+                pass  # dense MLP layers have no MoE experts to replace
 
         for moe_module in moe_modules:
             # Replace `routing_method.apply` for normal cases
@@ -879,7 +879,23 @@ class Runner:
                 spec_config=None,
             )
         else:
-            raise NotImplementedError("Unsupported config")
+            layer_mask = [i in layer_indices for i in range(config.num_hidden_layers)]
+            num_layers = sum(layer_mask)
+            kv_cache_manager = kv_cache_manager_cls(
+                kv_cache_config,
+                tensorrt_llm.bindings.internal.batch_manager.CacheType.SELF,
+                num_layers=num_layers,
+                num_kv_heads=config.num_key_value_heads,
+                head_dim=config.head_dim,
+                tokens_per_block=tokens_per_block,
+                max_seq_len=max_seq_len,
+                max_batch_size=max_batch_size,
+                mapping=mapping,
+                dtype=kv_cache_dtype,
+                spec_config=None,
+                layer_mask=layer_mask,
+                sparse_attn_config=model_config.sparse_attention_config,
+            )
         kv_cache_manager.add_dummy_requests(
             list(range(max_batch_size)), token_nums=[max_seq_len] * max_batch_size
         )
