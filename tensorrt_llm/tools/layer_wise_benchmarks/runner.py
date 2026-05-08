@@ -381,6 +381,10 @@ def make_balanced_run_moe(
 
 def make_forward_impl_check(moe_module, forward_impl_orig):
     def forward_impl(*args, **kwargs):
+        # Clear stale CUDA errors (e.g. from FMHA TMA descriptor failures on
+        # Blackwell) so the MoE GEMM kernel's cudaGetLastError() check doesn't
+        # pick up an unrelated prior error.
+        torch.cuda.cudart().cudaGetLastError()
         moe_module._routing_results_replaced_at = None
         res = forward_impl_orig(*args, **kwargs)
         assert moe_module._routing_results_replaced_at is not None, (

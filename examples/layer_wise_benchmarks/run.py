@@ -10,6 +10,7 @@ import torch
 import yaml
 
 from tensorrt_llm._torch.autotuner import AutoTuner, autotune
+from tensorrt_llm._torch.custom_ops.torch_custom_ops import MoERunner as _MoERunner
 from tensorrt_llm._torch.modules.multi_stream_utils import with_multi_stream
 from tensorrt_llm._utils import local_mpi_rank, mpi_rank, mpi_world_size
 from tensorrt_llm.logger import logger
@@ -233,6 +234,11 @@ if args.enable_autotuner:
 else:
     run_pack()
 
+# Clear cached MoE runners after autotuning so subsequent shapes don't
+# inherit stale workspace sizing.
+_MoERunner.runner_dict.clear()
+torch.cuda.synchronize()
+
 # Prefill KV cache
 if args.run_type == "GEN":
     logger.info("Layer-wise benchmarks: Create runner for prefill")
@@ -296,6 +302,7 @@ for batch_size, seq_len_q, seq_len_kv_cache, balance_ratio in [
     assert batch_size <= args.max_batch_size
     assert seq_len_q + seq_len_kv_cache <= args.max_seq_len
     assert batch_size * seq_len_q <= args.max_num_tokens
+    _MoERunner.runner_dict.clear()
     run_pack = runner.create_run_pack(
         args.run_type,
         batch_size=batch_size,
@@ -335,6 +342,7 @@ for batch_size, seq_len_q, seq_len_kv_cache, balance_ratio in itertools.product(
     }
     with nvtx.annotate(f"layer_wise_benchmarks problem_spec {json.dumps(problem_spec)}"):
         pass
+    _MoERunner.runner_dict.clear()
     run_pack = runner.create_run_pack(
         args.run_type,
         batch_size=batch_size,
